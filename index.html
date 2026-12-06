@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-:root{--ink:#f2f2f7;--dim:#a5a5b8;--acc:#c2a4ff;--acc2:#7ee0ff}
+:root{--ink:#f2f2f7;--dim:#a5a5b8;--acc:#c2a4ff;--acc2:#7ee0ff;--line:#3a3a4a}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif;overflow:hidden}
 #stage{position:fixed;inset:0}
@@ -26,43 +26,89 @@ body.idle{cursor:none}
 #name{position:fixed;left:max(3vw,14px);top:18px;z-index:2;max-width:min(900px,calc(100vw - 28px));margin:0;
   font-weight:600;font-size:clamp(17px,2.2vw,26px);line-height:1.2;overflow-wrap:anywhere;
   background:rgba(0,0,0,.55);padding:8px 14px;border-radius:10px;backdrop-filter:blur(6px)}
+#name:empty,#name a:empty{display:none}
 #name a{color:var(--ink);text-decoration:none}
 #name a:hover{text-decoration:underline}
 #status{color:var(--dim);font-size:13px}
 .btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-button,select,input{font:inherit;font-size:15px;color:var(--ink);background:rgba(30,30,40,.8);border:1px solid #3a3a4a;border-radius:10px;padding:8px 12px;min-height:44px}
+button,select,input{font:inherit;font-size:15px;color:var(--ink);background:rgba(30,30,40,.8);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:44px}
+input[type=search]{font-size:16px}
 button{cursor:pointer;font-weight:600}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
-#settings{position:fixed;right:max(3vw,14px);bottom:84px;z-index:4;background:rgba(20,20,28,.96);border:1px solid #3a3a4a;border-radius:14px;
-  padding:16px;width:min(340px,calc(100vw - 28px));display:none;flex-direction:column;gap:10px}
+button.small{min-height:34px;padding:4px 10px;font-size:13px}
+button.go{background:linear-gradient(90deg,var(--acc),var(--acc2));color:#111;border:0}
+
+#settings{position:fixed;right:max(3vw,14px);bottom:84px;z-index:4;background:rgba(20,20,28,.97);border:1px solid var(--line);border-radius:14px;
+  padding:16px;width:min(440px,calc(100vw - 28px));max-height:calc(100vh - 110px);overflow-y:auto;display:none;flex-direction:column;gap:12px}
 #settings.open{display:flex}
+#settings h2{margin:0;font-size:18px}
 #settings label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--dim)}
 #settings label.chk{flex-direction:row;align-items:center;gap:8px}
 #settings label.chk input{min-height:0}
-#hint{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:18px;z-index:1}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row .count{color:var(--dim);font-size:13px;margin-left:auto}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
+.chip{position:relative}
+.chip input{position:absolute;opacity:0;pointer-events:none}
+.chip span{display:block;padding:7px 8px;border:1px solid var(--line);border-radius:9px;font-size:14px;cursor:pointer;text-align:center;line-height:1.2}
+.chip span small{display:block;color:var(--dim);font-size:11px}
+.chip input:checked + span{background:linear-gradient(90deg,rgba(194,164,255,.3),rgba(126,224,255,.3));border-color:var(--acc)}
+.chip input:focus-visible + span{outline:2px solid var(--acc2)}
+#eraList{max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:4px 8px}
+#eraList label.chk{color:var(--ink);padding:5px 0;font-size:14px}
+.pane{display:none;flex-direction:column;gap:8px}
+.pane.on{display:flex}
+#hint{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:18px;z-index:1;text-align:center;padding:20px}
 </style>
 </head>
 <body>
 <div id="stage"></div>
 <div id="hint">Loading tripleS…</div>
 <div id="bar"></div>
-<p id="name"><a id="link" href="#" target="_blank" rel="noopener" title="Open on the wiki"></a></p>
+<p id="name"><a id="link" href="#" target="_blank" rel="noopener"></a></p>
 
-<div id="settings">
-  <label>Source
-    <select id="mode"><option value="wiki">Whole wiki</option><option value="member">One member</option><option value="page">One page</option></select>
+<div id="settings" role="dialog" aria-label="Slideshow settings">
+  <h2>Settings</h2>
+  <label>Pick images from
+    <select id="mode">
+      <option value="wiki">The whole wiki</option>
+      <option value="members">Chosen members</option>
+      <option value="eras">Chosen eras</option>
+      <option value="page">One wiki page</option>
+    </select>
   </label>
-  <label id="memberWrap">Member
-    <select id="member"></select>
-  </label>
-  <label id="pageWrap">Page name or wiki URL
-    <input id="page" placeholder="Beyond Beauty">
-  </label>
+
+  <div class="pane" id="paneMembers">
+    <div class="row">
+      <button class="small" id="mAll">All</button><button class="small" id="mNone">None</button>
+      <span class="count" id="mCount"></span>
+    </div>
+    <div class="chips" id="memberChips"></div>
+  </div>
+
+  <div class="pane" id="paneEras">
+    <input type="search" id="eraFilter" placeholder="Filter eras, e.g. Baby Flower">
+    <div class="row">
+      <button class="small" id="eNone">Clear</button>
+      <span class="count" id="eCount"></span>
+    </div>
+    <div id="eraList">Loading eras…</div>
+  </div>
+
+  <div class="pane" id="panePage">
+    <label>Page name or wiki URL
+      <input id="page" placeholder="Beyond Beauty">
+    </label>
+  </div>
+
   <label>Seconds per image
     <input id="secs" type="number" min="3" max="600" step="1">
   </label>
   <label class="chk"><input type="checkbox" id="cards"> include objekt cards</label>
-  <button id="apply">Apply</button>
+  <div class="row">
+    <button class="go" id="apply">Apply</button>
+    <button id="cancel">Cancel</button>
+  </div>
 </div>
 
 <div id="ui">
@@ -82,17 +128,16 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 {
 const API = 'https://triples.fandom.com/api.php';
 const $ = id => document.getElementById(id);
+
+// ---- Members: stage name (S1..S24), wiki page, and the letter codes used in file names
 const MEMBERS = ['SeoYeon','HyeRin','JiWoo','ChaeYeon','YooYeon','SooMin','NaKyoung','YuBin','Kaede','DaHyun','Kotone','YeonJi',
-  'Nien','SoHyun','Xinyu','Mayu','Lynn','JooBin','HaYeon','ShiOn','ChaeWon','Sullin','SeoAh','JiYeon'];   // S1..S24
-const CODES = {YSY:'SeoYeon',JHR:'HyeRin',LJW:'JiWoo',KCY:'ChaeYeon',KYY:'YooYeon',KSM:'SooMin',KNK:'NaKyoung',GYB:'YuBin',
-  YKD:'Kaede',SDH:'DaHyun',KKT:'Kotone',KYJ:'YeonJi',HNT:'Nien',PSH:'SoHyun',ZXY:'Xinyu',KMY:'Mayu',JB:'JooBin',
-  JHY:'HaYeon',PSO:'ShiOn',KCW:'ChaeWon',SA:'SeoAh',JY:'JiYeon',JSY:'JiYeon',JSA:'SeoAh',LYNN:'Lynn'};
-// Wiki page for each member (S1..S24); their gallery pages hang off these
+  'Nien','SoHyun','Xinyu','Mayu','Lynn','JooBin','HaYeon','ShiOn','ChaeWon','Sullin','SeoAh','JiYeon'];
 const MEMBER_PAGES = ['Yoon SeoYeon','Jeong HyeRin','Lee JiWoo','Kim ChaeYeon','Kim YooYeon','Kim SooMin','Kim NaKyoung','Gong YuBin',
   'Kaede','Seo DaHyun','Kotone','Kwak YeonJi','Nien','Park SoHyun','Xinyu','Mayu','Lynn','JooBin','Jeong HaYeon','Park ShiOn',
   'Kim ChaeWon','Sullin','SeoAh','JiYeon'];
-const memberPages = name => { const base = MEMBER_PAGES[MEMBERS.indexOf(name)];
-  return [base, base + '/Gallery', base + '/Gallery/SNS Archive', base + '/Gallery/Polaroids'].concat(cfg.cards ? [base + '/Gallery/Objekts'] : []); };
+const CODES = {YSY:'SeoYeon',JHR:'HyeRin',LJW:'JiWoo',KCY:'ChaeYeon',KYY:'YooYeon',KSM:'SooMin',KNK:'NaKyoung',GYB:'YuBin',
+  YKD:'Kaede',SDH:'DaHyun',KKT:'Kotone',KYJ:'YeonJi',HNT:'Nien',PSH:'SoHyun',ZXY:'Xinyu',KMY:'Mayu',JB:'JooBin',
+  JHY:'HaYeon',PSO:'ShiOn',KCW:'ChaeWon',SA:'SeoAh',JSA:'SeoAh',JY:'JiYeon',JSY:'JiYeon',LYNN:'Lynn'};
 const memberOf = tok => { const m = tok.match(/^S(\d{1,2})$/); if(m && +m[1] >= 1 && +m[1] <= 24) return MEMBERS[m[1]-1]; return CODES[tok] || null; };
 function prettyName(title){
   const toks = title.replace(/\.(jpe?g|png|webp|gif)$/i,'').replace(/_/g,' ').split(/\s+/);
@@ -103,21 +148,27 @@ function prettyName(title){
   return out.join(' ');
 }
 const isCard = t => /^File:[A-Z]{2,4} [A-Za-z]+\d{2} \d{3}[A-Z]\.(png|jpe?g|webp)$/i.test(t);
+const isPhoto = t => /\.(jpe?g|png|webp|gif)$/i.test(t) && !/^File:Site-|\b(sign|signature)\.(png|webp|jpe?g)$/i.test(t);
 
-// Settings come from the URL (?member=SooMin or ?page=Beyond_Beauty, &secs=15, &cards=1), then localStorage, then defaults
+// ---- Settings: from the URL first, then this browser's localStorage, then defaults
+// URL examples: ?members=SooMin,SeoAh   ?eras=Baby Flower|Beyond Beauty   ?page=Beyond_Beauty   &secs=10 &cards=1
 const q = new URLSearchParams(location.search);
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem('triplesShow') || '{}'); } catch(e){}
-const qMember = MEMBERS.find(m => m.toLowerCase() === (q.get('member') || '').toLowerCase());
+const qMembers = (q.get('members') || q.get('member') || '').split(',')
+  .map(s => MEMBERS.find(m => m.toLowerCase() === s.trim().toLowerCase())).filter(Boolean);
+const qEras = (q.get('eras') || '').split('|').map(s => s.trim().replace(/_/g,' ')).filter(Boolean);
 const cfg = {
-  mode: qMember ? 'member' : q.get('page') ? 'page' : (saved.mode || 'wiki'),
-  member: qMember || saved.member || 'SooMin',
+  mode: qMembers.length ? 'members' : qEras.length ? 'eras' : q.get('page') ? 'page' : (saved.mode === 'member' ? 'members' : saved.mode || 'wiki'),
+  members: qMembers.length ? qMembers : saved.members || (saved.member ? [saved.member] : ['SooMin']),
+  eras: qEras.length ? qEras : saved.eras || ['Beyond Beauty'],
   page: q.get('page') || saved.page || 'Beyond Beauty',
   secs: +(q.get('secs') || saved.secs || 15),
   cards: q.has('cards') ? q.get('cards') === '1' : !!saved.cards
 };
 
-let queue = [], history = [], pos = -1, timer = null, started = 0, paused = false, pagePool = null, loading = null;
+let queue = [], history = [], pos = -1, timer = null, started = 0, paused = false, loading = null;
+let pool = null, poolPos = 0, gen = 0;   // pool = shuffled file titles for members/eras/page modes
 
 async function api(params){
   const u = new URL(API);
@@ -129,8 +180,7 @@ async function api(params){
 function toItems(pages){
   return Object.values(pages || {})
     .filter(p => p.imageinfo && /^image\/(jpeg|png|webp|gif)/.test(p.imageinfo[0].mime))
-    .filter(p => cfg.cards || !isCard(p.title))
-    .filter(p => !/^File:Site-|\b(sign|signature|Signature)\.(png|webp|jpe?g)$/.test(p.title))
+    .filter(p => isPhoto(p.title) && (cfg.cards || !isCard(p.title)))
     .map(p => ({ title: p.title.replace(/^File:/,''), url: p.imageinfo[0].thumburl || p.imageinfo[0].url,
                  page: p.imageinfo[0].descriptionurl }));
 }
@@ -141,27 +191,55 @@ function pageTitle(raw){
 }
 function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]} return a; }
 
+// Which wiki pages to collect images from, for the current mode
+function sourcePages(){
+  if(cfg.mode === 'members') return cfg.members.flatMap(m => {
+    const b = MEMBER_PAGES[MEMBERS.indexOf(m)];
+    return [b, b + '/Gallery', b + '/Gallery/SNS Archive', b + '/Gallery/Polaroids'].concat(cfg.cards ? [b + '/Gallery/Objekts'] : []);
+  });
+  if(cfg.mode === 'eras') return cfg.eras.slice();
+  return [pageTitle(cfg.page)];
+}
+function sourceLabel(){
+  if(cfg.mode === 'wiki') return 'Random from the whole tripleS wiki';
+  const list = cfg.mode === 'members' ? cfg.members : cfg.mode === 'eras' ? cfg.eras : [pageTitle(cfg.page)];
+  const names = list.length > 4 ? list.slice(0,4).join(', ') + ` +${list.length-4} more` : list.join(', ');
+  return pool ? `${names}: ${pool.length.toLocaleString()} images` : names;
+}
+
+// Step 1 (fast): gather every file name on the source pages. Step 2: fetch image URLs 50 at a time as needed.
+async function buildPool(myGen){
+  const pages = sourcePages(), seen = new Set();
+  for(let i = 0; i < pages.length; i += 50){
+    let cont = {};
+    do {
+      const d = await api({action:'query', titles: pages.slice(i, i+50).join('|'), redirects:1, prop:'images', imlimit:500, ...cont});
+      if(myGen !== gen) return null;
+      for(const p of Object.values(d.query ? d.query.pages : {}))
+        for(const im of p.images || []) if(isPhoto(im.title) && (cfg.cards || !isCard(im.title))) seen.add(im.title);
+      cont = d.continue || null;
+      status(`Collecting images… ${seen.size.toLocaleString()} found`);
+    } while(cont);
+  }
+  if(!seen.size) throw new Error('No images found. Pick different members, eras or a page.');
+  return shuffle([...seen]);
+}
+
 async function refill(){
   if(loading) return loading;
+  const myGen = gen;
   loading = (async () => {
     if(cfg.mode === 'wiki'){
       const d = await api({action:'query', generator:'random', grnnamespace:6, grnlimit:50,
         prop:'imageinfo', iiprop:'url|mime', iiurlwidth:1920});
-      queue.push(...shuffle(toItems(d.query && d.query.pages)));
-    } else {
-      if(!pagePool){
-        const t = cfg.mode === 'member' ? memberPages(cfg.member).join('|') : pageTitle(cfg.page); let all = [], cont = {};
-        do {
-          const d = await api({action:'query', titles:t, redirects:1, generator:'images', gimlimit:50,
-            prop:'imageinfo', iiprop:'url|mime', iiurlwidth:1920, ...cont});
-          all = all.concat(Object.values(d.query ? d.query.pages : {}));
-          cont = d.continue || null;
-        } while(cont);
-        pagePool = toItems(Object.fromEntries(all.map((p,i)=>[i,p])));
-        if(!pagePool.length) throw new Error(`No images found for "${cfg.mode === 'member' ? cfg.member : t}"`);
-      }
-      queue.push(...shuffle(pagePool.slice()));
+      if(myGen === gen) queue.push(...shuffle(toItems(d.query && d.query.pages)));
+      return;
     }
+    if(!pool){ const p = await buildPool(myGen); if(myGen !== gen) return; pool = p; poolPos = 0; }
+    if(poolPos >= pool.length){ shuffle(pool); poolPos = 0; }
+    const batch = pool.slice(poolPos, poolPos + 50); poolPos += batch.length;
+    const d = await api({action:'query', titles: batch.join('|'), prop:'imageinfo', iiprop:'url|mime', iiurlwidth:1920});
+    if(myGen === gen) queue.push(...shuffle(toItems(d.query && d.query.pages)));
   })().finally(() => { loading = null; });
   return loading;
 }
@@ -173,10 +251,9 @@ function preload(it){
     im.src = it.url;
   });
 }
-
 async function nextItem(){
   for(let tries = 0; tries < 20; tries++){
-    if(queue.length < 5) { try { await refill(); } catch(e){ status('Error: ' + e.message); if(!queue.length) return null; } }
+    if(queue.length < 5){ try { await refill(); } catch(e){ status('Error: ' + e.message); if(!queue.length) return null; } }
     const it = queue.shift();
     if(it && await preload(it)) return it;
   }
@@ -194,9 +271,7 @@ function show(it){
   setTimeout(() => old.forEach(o => o.remove()), 1300);
   $('link').textContent = prettyName(it.title); $('link').title = it.title + ' (open on the wiki)'; $('link').href = it.page;
   $('hint').style.display = 'none';
-  status(cfg.mode === 'wiki' ? 'Random from the whole tripleS wiki'
-    : cfg.mode === 'member' ? `${cfg.member}: ${pagePool ? pagePool.length : '?'} images`
-    : `From "${pageTitle(cfg.page)}"`);
+  status(sourceLabel());
 }
 function status(t){ $('status').textContent = t; }
 
@@ -204,13 +279,15 @@ async function advance(dir = 1){
   clearTimeout(timer);
   let it;
   if(dir < 0){
-    if(pos <= 0) { schedule(); return; }
+    if(pos <= 0){ schedule(); return; }
     it = history[--pos];
   } else if(pos < history.length - 1){
     it = history[++pos];
   } else {
+    const myGen = gen;
     it = await nextItem();
-    if(!it) { $('hint').textContent = 'Could not load images. Check Settings.'; $('hint').style.display = 'flex'; schedule(); return; }
+    if(myGen !== gen) return;
+    if(!it){ $('hint').textContent = 'Could not load images. Check Settings.'; $('hint').style.display = 'flex'; schedule(); return; }
     history.push(it); if(history.length > 200) history.shift(); pos = history.length - 1;
   }
   show(it);
@@ -231,22 +308,82 @@ function togglePause(){
   if(paused) clearTimeout(timer); else schedule();
 }
 
+// ---- Settings panel
+MEMBERS.forEach((m,i) => {
+  const l = document.createElement('label'); l.className = 'chip';
+  const c = document.createElement('input'); c.type = 'checkbox'; c.value = m; c.name = 'member';
+  const s = document.createElement('span'); s.textContent = m;
+  const sm = document.createElement('small'); sm.textContent = 'S' + (i+1); s.append(sm);
+  l.append(c, s); $('memberChips').append(l);
+});
+const memberBoxes = () => [...document.querySelectorAll('input[name=member]')];
+const countMembers = () => { const n = memberBoxes().filter(c => c.checked).length; $('mCount').textContent = `${n} of 24 chosen`; };
+$('memberChips').onchange = countMembers;
+$('mAll').onclick = () => { memberBoxes().forEach(c => c.checked = true); countMembers(); };
+$('mNone').onclick = () => { memberBoxes().forEach(c => c.checked = false); countMembers(); };
+
+let eraNames = null, eraPicked = new Set(cfg.eras);
+async function loadEras(){
+  if(eraNames) return;
+  try {
+    let all = [], cont = {};
+    do {
+      const d = await api({action:'query', list:'categorymembers', cmtitle:'Category:Discography', cmlimit:500, cmnamespace:0, ...cont});
+      all = all.concat(d.query.categorymembers.map(m => m.title));
+      cont = d.continue || null;
+    } while(cont);
+    eraNames = [...new Set(all)].sort((a,b) => a.localeCompare(b));
+    renderEras();
+  } catch(e){ $('eraList').textContent = 'Could not load the era list: ' + e.message; }
+}
+function renderEras(){
+  if(!eraNames) return;
+  const f = $('eraFilter').value.trim().toLowerCase();
+  const list = $('eraList'); list.textContent = '';
+  const names = [...new Set([...eraPicked].filter(n => !eraNames.includes(n)).concat(eraNames))];
+  for(const n of names.filter(n => !f || n.toLowerCase().includes(f))){
+    const l = document.createElement('label'); l.className = 'chk';
+    const c = document.createElement('input'); c.type = 'checkbox'; c.checked = eraPicked.has(n);
+    c.onchange = () => { c.checked ? eraPicked.add(n) : eraPicked.delete(n); countEras(); };
+    l.append(c, document.createTextNode(n)); list.append(l);
+  }
+  if(!list.children.length) list.textContent = 'No eras match.';
+  countEras();
+}
+const countEras = () => { $('eCount').textContent = `${eraPicked.size} chosen`; };
+$('eraFilter').oninput = renderEras;
+$('eNone').onclick = () => { eraPicked.clear(); renderEras(); };
+
+function showPane(m){
+  $('paneMembers').classList.toggle('on', m === 'members');
+  $('paneEras').classList.toggle('on', m === 'eras');
+  $('panePage').classList.toggle('on', m === 'page');
+  if(m === 'eras') loadEras();
+}
 function fillSettings(){
   $('mode').value = cfg.mode; $('page').value = cfg.page; $('secs').value = cfg.secs; $('cards').checked = cfg.cards;
-  $('member').value = cfg.member; showWraps(cfg.mode);
+  memberBoxes().forEach(c => c.checked = cfg.members.includes(c.value)); countMembers();
+  eraPicked = new Set(cfg.eras); renderEras(); countEras();
+  showPane(cfg.mode);
 }
-function showWraps(m){ $('pageWrap').style.display = m === 'page' ? '' : 'none'; $('memberWrap').style.display = m === 'member' ? '' : 'none'; }
-MEMBERS.forEach((m,i) => { const o = document.createElement('option'); o.value = m; o.textContent = `${m} (S${i+1})`; $('member').append(o); });
-$('mode').onchange = () => showWraps($('mode').value);
+$('mode').onchange = () => showPane($('mode').value);
 $('apply').onclick = () => {
-  cfg.mode = $('mode').value; cfg.page = $('page').value || 'Beyond Beauty'; cfg.member = $('member').value;
-  cfg.secs = Math.max(3, +$('secs').value || 15); cfg.cards = $('cards').checked;
+  const mode = $('mode').value;
+  const members = memberBoxes().filter(c => c.checked).map(c => c.value);
+  if(mode === 'members' && !members.length){ $('mCount').textContent = 'Pick at least one member'; return; }
+  if(mode === 'eras' && !eraPicked.size){ $('eCount').textContent = 'Pick at least one era'; return; }
+  Object.assign(cfg, { mode, members, eras: [...eraPicked], page: $('page').value || 'Beyond Beauty',
+    secs: Math.max(3, +$('secs').value || 15), cards: $('cards').checked });
   try { localStorage.setItem('triplesShow', JSON.stringify(cfg)); } catch(e){}
   $('settings').classList.remove('open');
-  queue = []; pagePool = null; history = history.slice(0, pos + 1);
+  gen++; queue = []; pool = null; loading = null; history = history.slice(0, pos + 1);
+  status('Loading…');
   advance(1);
 };
+$('cancel').onclick = () => $('settings').classList.remove('open');
 $('gear').onclick = () => { fillSettings(); $('settings').classList.toggle('open'); };
+
+// ---- Controls
 $('prev').onclick = () => advance(-1);
 $('next').onclick = () => advance(1);
 $('play').onclick = togglePause;
@@ -255,10 +392,13 @@ $('fs').onclick = () => {
   if(p && p.catch) p.catch(()=>{});
 };
 document.addEventListener('keydown', e => {
-  if(e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if(['INPUT','SELECT'].includes(e.target.tagName) || $('settings').classList.contains('open')){
+    if(e.key === 'Escape') $('settings').classList.remove('open');
+    return;
+  }
   if(e.key === 'ArrowRight') advance(1);
   else if(e.key === 'ArrowLeft') advance(-1);
-  else if(e.key === ' ') { e.preventDefault(); togglePause(); }
+  else if(e.key === ' '){ e.preventDefault(); togglePause(); }
   else if(e.key === 'f') $('fs').click();
 });
 
