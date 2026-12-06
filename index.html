@@ -58,12 +58,14 @@ button.go{background:linear-gradient(90deg,var(--acc),var(--acc2));color:#111;bo
 #eraList label.chk{color:var(--ink);padding:5px 0;font-size:14px}
 .pane{display:none;flex-direction:column;gap:8px}
 .pane.on{display:flex}
-#hint{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:18px;z-index:1;text-align:center;padding:20px}
+#hint{position:fixed;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;color:var(--dim);font-size:18px;z-index:1;text-align:center;padding:20px}
+#hintMsg{max-width:560px;white-space:pre-line}
+#retry{display:none}
 </style>
 </head>
 <body>
 <div id="stage"></div>
-<div id="hint">Loading tripleS…</div>
+<div id="hint"><div id="hintMsg">Loading tripleS…</div><button id="retry" class="go">Try again</button></div>
 <div id="bar"></div>
 <p id="name"><a id="link" href="#" target="_blank" rel="noopener"></a></p>
 
@@ -251,11 +253,27 @@ function preload(it){
     im.src = it.url;
   });
 }
+// Why the last attempt failed, so the screen can say something useful
+let failReason = '';
 async function nextItem(){
+  let imgFails = 0;
   for(let tries = 0; tries < 20; tries++){
-    if(queue.length < 5){ try { await refill(); } catch(e){ status('Error: ' + e.message); if(!queue.length) return null; } }
+    if(queue.length < 5){
+      try { await refill(); }
+      catch(e){
+        failReason = e instanceof TypeError
+          ? "Couldn't reach the tripleS wiki (triples.fandom.com).\nAn ad blocker, a browser privacy setting (like Brave Shields or Firefox strict tracking protection), or a school/work network may be blocking it. Try turning the blocker off for this page, or another browser or network."
+          : 'The wiki answered with an error: ' + e.message;
+        if(!queue.length) return null;
+      }
+    }
     const it = queue.shift();
-    if(it && await preload(it)) return it;
+    if(!it) continue;
+    if(await preload(it)) return it;
+    if(++imgFails >= 5){
+      failReason = "The wiki works, but its images won't load (static.wikia.nocookie.net).\nAn ad blocker or privacy setting may be blocking that site. Allow it for this page, or try another browser.";
+      return null;
+    }
   }
   return null;
 }
@@ -266,11 +284,12 @@ function show(it){
   const b = document.createElement('div'); b.className = 'blur'; b.style.backgroundImage = `url("${it.url.replace(/"/g,'%22')}")`;
   const img = document.createElement('img'); img.referrerPolicy = 'no-referrer'; img.alt = it.title; img.src = it.url;
   s.append(b, img); stage.append(s);
-  requestAnimationFrame(() => requestAnimationFrame(() => s.classList.add('on')));
+  void s.offsetWidth;          // force layout so the fade runs, without waiting on animation frames
+  s.classList.add('on');
   const old = [...stage.children].slice(0, -1);
   setTimeout(() => old.forEach(o => o.remove()), 1300);
   $('link').textContent = prettyName(it.title); $('link').title = it.title + ' (open on the wiki)'; $('link').href = it.page;
-  $('hint').style.display = 'none';
+  $('hint').style.display = 'none'; $('retry').style.display = 'none'; failReason = '';
   status(sourceLabel());
 }
 function status(t){ $('status').textContent = t; }
@@ -287,7 +306,10 @@ async function advance(dir = 1){
     const myGen = gen;
     it = await nextItem();
     if(myGen !== gen) return;
-    if(!it){ $('hint').textContent = 'Could not load images. Check Settings.'; $('hint').style.display = 'flex'; schedule(); return; }
+    if(!it){
+      $('hintMsg').textContent = failReason || 'Could not load any images. Check Settings, or try again.';
+      $('retry').style.display = 'inline-block'; $('hint').style.display = 'flex'; status(failReason ? 'Not loading' : ''); return;
+    }
     history.push(it); if(history.length > 200) history.shift(); pos = history.length - 1;
   }
   show(it);
@@ -380,6 +402,7 @@ $('apply').onclick = () => {
   status('Loading…');
   advance(1);
 };
+$('retry').onclick = () => { $('retry').style.display = 'none'; $('hintMsg').textContent = 'Loading tripleS…'; gen++; queue = []; pool = null; loading = null; advance(1); };
 $('cancel').onclick = () => $('settings').classList.remove('open');
 $('gear').onclick = () => { fillSettings(); $('settings').classList.toggle('open'); };
 
