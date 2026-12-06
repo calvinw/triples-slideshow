@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>tripleS Slideshow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#f2f2f7;--dim:#a5a5b8;--acc:#c2a4ff;--acc2:#7ee0ff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0}
+.slide{position:absolute;inset:0;opacity:0;transition:opacity 1.2s ease}
+.slide.on{opacity:1}
+.slide .blur{position:absolute;inset:-40px;background-size:cover;background-position:center;filter:blur(40px) brightness(.45);transform:scale(1.1)}
+.slide img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#bar{position:fixed;left:0;top:0;height:3px;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));z-index:3}
+#ui{position:fixed;left:0;right:0;bottom:0;z-index:2;padding:40px max(3vw,14px) 14px;
+  background:linear-gradient(transparent,rgba(0,0,0,.75));display:flex;flex-wrap:wrap;gap:10px;align-items:end;justify-content:space-between;
+  transition:opacity .4s}
+body.idle #ui{opacity:0}
+body.idle{cursor:none}
+#cap{flex:1 1 280px}
+#name{margin:0;font-weight:600;overflow-wrap:anywhere;font-size:15px}
+#name a{color:var(--ink);text-decoration:none}
+#name a:hover{text-decoration:underline}
+#status{color:var(--dim);font-size:13px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input{font:inherit;font-size:15px;color:var(--ink);background:rgba(30,30,40,.8);border:1px solid #3a3a4a;border-radius:10px;padding:8px 12px;min-height:44px}
+button{cursor:pointer;font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+#settings{position:fixed;right:max(3vw,14px);bottom:84px;z-index:4;background:rgba(20,20,28,.96);border:1px solid #3a3a4a;border-radius:14px;
+  padding:16px;width:min(340px,calc(100vw - 28px));display:none;flex-direction:column;gap:10px}
+#settings.open{display:flex}
+#settings label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--dim)}
+#settings label.chk{flex-direction:row;align-items:center;gap:8px}
+#settings label.chk input{min-height:0}
+#hint{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:18px;z-index:1}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="hint">Loading tripleS…</div>
+<div id="bar"></div>
+
+<div id="settings">
+  <label>Source
+    <select id="mode"><option value="wiki">Whole wiki</option><option value="page">One page</option></select>
+  </label>
+  <label id="pageWrap">Page name or wiki URL
+    <input id="page" placeholder="Beyond Beauty">
+  </label>
+  <label>Seconds per image
+    <input id="secs" type="number" min="3" max="600" step="1">
+  </label>
+  <label class="chk"><input type="checkbox" id="cards"> include objekt cards</label>
+  <button id="apply">Apply</button>
+</div>
+
+<div id="ui">
+  <div id="cap">
+    <p id="name"><a id="link" href="#" target="_blank" rel="noopener"></a></p>
+    <div id="status"></div>
+  </div>
+  <div class="btns">
+    <button id="prev" title="Previous (←)">←</button>
+    <button id="play" title="Pause (space)">Pause</button>
+    <button id="next" title="Next (→)">→</button>
+    <button id="fs" title="Fullscreen (f)">Fullscreen</button>
+    <button id="gear">Settings</button>
+  </div>
+</div>
+
+<script>
+{
+const API = 'https://triples.fandom.com/api.php';
+const $ = id => document.getElementById(id);
+const isCard = t => /^File:[A-Z]{2,4} [A-Za-z]+\d{2} \d{3}[A-Z]\.(png|jpe?g|webp)$/i.test(t);
+
+// Settings come from the URL (?page=Beyond_Beauty&secs=15&cards=1), then localStorage, then defaults
+const q = new URLSearchParams(location.search);
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem('triplesShow') || '{}'); } catch(e){}
+const cfg = {
+  mode: q.get('page') ? 'page' : (saved.mode || 'wiki'),
+  page: q.get('page') || saved.page || 'Beyond Beauty',
+  secs: +(q.get('secs') || saved.secs || 15),
+  cards: q.has('cards') ? q.get('cards') === '1' : !!saved.cards
+};
+
+let queue = [], history = [], pos = -1, timer = null, started = 0, paused = false, pagePool = null, loading = null;
+
+async function api(params){
+  const u = new URL(API);
+  Object.entries({format:'json', origin:'*', ...params}).forEach(([k,v]) => u.searchParams.set(k,v));
+  const r = await fetch(u);
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+function toItems(pages){
+  return Object.values(pages || {})
+    .filter(p => p.imageinfo && /^image\/(jpeg|png|webp|gif)/.test(p.imageinfo[0].mime))
+    .filter(p => cfg.cards || !isCard(p.title))
+    .map(p => ({ title: p.title.replace(/^File:/,''), url: p.imageinfo[0].thumburl || p.imageinfo[0].url,
+                 page: p.imageinfo[0].descriptionurl }));
+}
+function pageTitle(raw){
+  raw = (raw || '').trim();
+  try { const m = new URL(raw).pathname.match(/\/wiki\/(.+)$/); if(m) return decodeURIComponent(m[1]).replace(/_/g,' '); } catch(e){}
+  return raw.replace(/_/g,' ');
+}
+function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]} return a; }
+
+async function refill(){
+  if(loading) return loading;
+  loading = (async () => {
+    if(cfg.mode === 'wiki'){
+      const d = await api({action:'query', generator:'random', grnnamespace:6, grnlimit:50,
+        prop:'imageinfo', iiprop:'url|mime', iiurlwidth:1920});
+      queue.push(...shuffle(toItems(d.query && d.query.pages)));
+    } else {
+      if(!pagePool){
+        const t = pageTitle(cfg.page); let all = [], cont = {};
+        do {
+          const d = await api({action:'query', titles:t, redirects:1, generator:'images', gimlimit:50,
+            prop:'imageinfo', iiprop:'url|mime', iiurlwidth:1920, ...cont});
+          all = all.concat(Object.values(d.query ? d.query.pages : {}));
+          cont = d.continue || null;
+        } while(cont);
+        pagePool = toItems(Object.fromEntries(all.map((p,i)=>[i,p])));
+        if(!pagePool.length) throw new Error(`No images found on "${t}"`);
+      }
+      queue.push(...shuffle(pagePool.slice()));
+    }
+  })().finally(() => { loading = null; });
+  return loading;
+}
+
+function preload(it){
+  return new Promise(res => {
+    const im = new Image(); im.referrerPolicy = 'no-referrer';
+    im.onload = () => res(true); im.onerror = () => res(false);
+    im.src = it.url;
+  });
+}
+
+async function nextItem(){
+  for(let tries = 0; tries < 20; tries++){
+    if(queue.length < 5) { try { await refill(); } catch(e){ status('Error: ' + e.message); if(!queue.length) return null; } }
+    const it = queue.shift();
+    if(it && await preload(it)) return it;
+  }
+  return null;
+}
+
+function show(it){
+  const stage = $('stage');
+  const s = document.createElement('div'); s.className = 'slide';
+  const b = document.createElement('div'); b.className = 'blur'; b.style.backgroundImage = `url("${it.url.replace(/"/g,'%22')}")`;
+  const img = document.createElement('img'); img.referrerPolicy = 'no-referrer'; img.alt = it.title; img.src = it.url;
+  s.append(b, img); stage.append(s);
+  requestAnimationFrame(() => requestAnimationFrame(() => s.classList.add('on')));
+  const old = [...stage.children].slice(0, -1);
+  setTimeout(() => old.forEach(o => o.remove()), 1300);
+  $('link').textContent = it.title; $('link').href = it.page;
+  $('hint').style.display = 'none';
+  status(cfg.mode === 'wiki' ? 'Random from the whole tripleS wiki' : `From "${pageTitle(cfg.page)}"`);
+}
+function status(t){ $('status').textContent = t; }
+
+async function advance(dir = 1){
+  clearTimeout(timer);
+  let it;
+  if(dir < 0){
+    if(pos <= 0) { schedule(); return; }
+    it = history[--pos];
+  } else if(pos < history.length - 1){
+    it = history[++pos];
+  } else {
+    it = await nextItem();
+    if(!it) { $('hint').textContent = 'Could not load images. Check Settings.'; $('hint').style.display = 'flex'; schedule(); return; }
+    history.push(it); if(history.length > 200) history.shift(); pos = history.length - 1;
+  }
+  show(it);
+  schedule();
+  if(queue.length < 5) refill().catch(()=>{});
+}
+function schedule(){
+  clearTimeout(timer); started = performance.now();
+  if(!paused) timer = setTimeout(() => advance(1), cfg.secs * 1000);
+}
+function tick(){
+  const p = paused ? 0 : Math.min(1, (performance.now() - started) / (cfg.secs * 1000));
+  $('bar').style.width = (p * 100) + '%';
+  requestAnimationFrame(tick);
+}
+function togglePause(){
+  paused = !paused; $('play').textContent = paused ? 'Play' : 'Pause';
+  if(paused) clearTimeout(timer); else schedule();
+}
+
+function fillSettings(){
+  $('mode').value = cfg.mode; $('page').value = cfg.page; $('secs').value = cfg.secs; $('cards').checked = cfg.cards;
+  $('pageWrap').style.display = cfg.mode === 'page' ? '' : 'none';
+}
+$('mode').onchange = () => { $('pageWrap').style.display = $('mode').value === 'page' ? '' : 'none'; };
+$('apply').onclick = () => {
+  cfg.mode = $('mode').value; cfg.page = $('page').value || 'Beyond Beauty';
+  cfg.secs = Math.max(3, +$('secs').value || 15); cfg.cards = $('cards').checked;
+  try { localStorage.setItem('triplesShow', JSON.stringify(cfg)); } catch(e){}
+  $('settings').classList.remove('open');
+  queue = []; pagePool = null; history = history.slice(0, pos + 1);
+  advance(1);
+};
+$('gear').onclick = () => { fillSettings(); $('settings').classList.toggle('open'); };
+$('prev').onclick = () => advance(-1);
+$('next').onclick = () => advance(1);
+$('play').onclick = togglePause;
+$('fs').onclick = () => {
+  const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  if(p && p.catch) p.catch(()=>{});
+};
+document.addEventListener('keydown', e => {
+  if(e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if(e.key === 'ArrowRight') advance(1);
+  else if(e.key === 'ArrowLeft') advance(-1);
+  else if(e.key === ' ') { e.preventDefault(); togglePause(); }
+  else if(e.key === 'f') $('fs').click();
+});
+
+// Hide controls when the mouse is still
+let idleT;
+const wake = () => { document.body.classList.remove('idle'); clearTimeout(idleT);
+  idleT = setTimeout(() => { if(!$('settings').classList.contains('open')) document.body.classList.add('idle'); }, 3000); };
+['mousemove','touchstart','keydown'].forEach(ev => document.addEventListener(ev, wake));
+wake();
+
+tick();
+advance(1);
+}
+</script>
+</body>
+</html>
