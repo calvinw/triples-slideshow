@@ -23,7 +23,9 @@ html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.5 Ou
 body.idle #ui{opacity:0}
 body.idle{cursor:none}
 #cap{flex:1 1 280px}
-#name{margin:0;font-weight:600;overflow-wrap:anywhere;font-size:15px}
+#name{position:fixed;left:max(3vw,14px);top:18px;z-index:2;max-width:min(900px,calc(100vw - 28px));margin:0;
+  font-weight:600;font-size:clamp(17px,2.2vw,26px);line-height:1.2;overflow-wrap:anywhere;
+  background:rgba(0,0,0,.55);padding:8px 14px;border-radius:10px;backdrop-filter:blur(6px)}
 #name a{color:var(--ink);text-decoration:none}
 #name a:hover{text-decoration:underline}
 #status{color:var(--dim);font-size:13px}
@@ -44,6 +46,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div id="stage"></div>
 <div id="hint">Loading tripleS…</div>
 <div id="bar"></div>
+<p id="name"><a id="link" href="#" target="_blank" rel="noopener" title="Open on the wiki"></a></p>
 
 <div id="settings">
   <label>Source
@@ -61,7 +64,6 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 
 <div id="ui">
   <div id="cap">
-    <p id="name"><a id="link" href="#" target="_blank" rel="noopener"></a></p>
     <div id="status"></div>
   </div>
   <div class="btns">
@@ -164,7 +166,7 @@ function show(it){
   requestAnimationFrame(() => requestAnimationFrame(() => s.classList.add('on')));
   const old = [...stage.children].slice(0, -1);
   setTimeout(() => old.forEach(o => o.remove()), 1300);
-  $('link').textContent = it.title; $('link').href = it.page;
+  $('link').textContent = it.title.replace(/\.(jpe?g|png|webp|gif)$/i,'').replace(/_/g,' '); $('link').href = it.page;
   $('hint').style.display = 'none';
   status(cfg.mode === 'wiki' ? 'Random from the whole tripleS wiki' : `From "${pageTitle(cfg.page)}"`);
 }
