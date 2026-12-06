@@ -50,7 +50,10 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 
 <div id="settings">
   <label>Source
-    <select id="mode"><option value="wiki">Whole wiki</option><option value="page">One page</option></select>
+    <select id="mode"><option value="wiki">Whole wiki</option><option value="member">One member</option><option value="page">One page</option></select>
+  </label>
+  <label id="memberWrap">Member
+    <select id="member"></select>
   </label>
   <label id="pageWrap">Page name or wiki URL
     <input id="page" placeholder="Beyond Beauty">
@@ -83,7 +86,13 @@ const MEMBERS = ['SeoYeon','HyeRin','JiWoo','ChaeYeon','YooYeon','SooMin','NaKyo
   'Nien','SoHyun','Xinyu','Mayu','Lynn','JooBin','HaYeon','ShiOn','ChaeWon','Sullin','SeoAh','JiYeon'];   // S1..S24
 const CODES = {YSY:'SeoYeon',JHR:'HyeRin',LJW:'JiWoo',KCY:'ChaeYeon',KYY:'YooYeon',KSM:'SooMin',KNK:'NaKyoung',GYB:'YuBin',
   YKD:'Kaede',SDH:'DaHyun',KKT:'Kotone',KYJ:'YeonJi',HNT:'Nien',PSH:'SoHyun',ZXY:'Xinyu',KMY:'Mayu',JB:'JooBin',
-  JHY:'HaYeon',PSO:'ShiOn',KCW:'ChaeWon',SA:'SeoAh',JY:'JiYeon',LYNN:'Lynn'};
+  JHY:'HaYeon',PSO:'ShiOn',KCW:'ChaeWon',SA:'SeoAh',JY:'JiYeon',JSY:'JiYeon',JSA:'SeoAh',LYNN:'Lynn'};
+// Wiki page for each member (S1..S24); their gallery pages hang off these
+const MEMBER_PAGES = ['Yoon SeoYeon','Jeong HyeRin','Lee JiWoo','Kim ChaeYeon','Kim YooYeon','Kim SooMin','Kim NaKyoung','Gong YuBin',
+  'Kaede','Seo DaHyun','Kotone','Kwak YeonJi','Nien','Park SoHyun','Xinyu','Mayu','Lynn','JooBin','Jeong HaYeon','Park ShiOn',
+  'Kim ChaeWon','Sullin','SeoAh','JiYeon'];
+const memberPages = name => { const base = MEMBER_PAGES[MEMBERS.indexOf(name)];
+  return [base, base + '/Gallery', base + '/Gallery/SNS Archive', base + '/Gallery/Polaroids'].concat(cfg.cards ? [base + '/Gallery/Objekts'] : []); };
 const memberOf = tok => { const m = tok.match(/^S(\d{1,2})$/); if(m && +m[1] >= 1 && +m[1] <= 24) return MEMBERS[m[1]-1]; return CODES[tok] || null; };
 function prettyName(title){
   const toks = title.replace(/\.(jpe?g|png|webp|gif)$/i,'').replace(/_/g,' ').split(/\s+/);
@@ -95,12 +104,14 @@ function prettyName(title){
 }
 const isCard = t => /^File:[A-Z]{2,4} [A-Za-z]+\d{2} \d{3}[A-Z]\.(png|jpe?g|webp)$/i.test(t);
 
-// Settings come from the URL (?page=Beyond_Beauty&secs=15&cards=1), then localStorage, then defaults
+// Settings come from the URL (?member=SooMin or ?page=Beyond_Beauty, &secs=15, &cards=1), then localStorage, then defaults
 const q = new URLSearchParams(location.search);
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem('triplesShow') || '{}'); } catch(e){}
+const qMember = MEMBERS.find(m => m.toLowerCase() === (q.get('member') || '').toLowerCase());
 const cfg = {
-  mode: q.get('page') ? 'page' : (saved.mode || 'wiki'),
+  mode: qMember ? 'member' : q.get('page') ? 'page' : (saved.mode || 'wiki'),
+  member: qMember || saved.member || 'SooMin',
   page: q.get('page') || saved.page || 'Beyond Beauty',
   secs: +(q.get('secs') || saved.secs || 15),
   cards: q.has('cards') ? q.get('cards') === '1' : !!saved.cards
@@ -119,6 +130,7 @@ function toItems(pages){
   return Object.values(pages || {})
     .filter(p => p.imageinfo && /^image\/(jpeg|png|webp|gif)/.test(p.imageinfo[0].mime))
     .filter(p => cfg.cards || !isCard(p.title))
+    .filter(p => !/^File:Site-|\b(sign|signature|Signature)\.(png|webp|jpe?g)$/.test(p.title))
     .map(p => ({ title: p.title.replace(/^File:/,''), url: p.imageinfo[0].thumburl || p.imageinfo[0].url,
                  page: p.imageinfo[0].descriptionurl }));
 }
@@ -138,7 +150,7 @@ async function refill(){
       queue.push(...shuffle(toItems(d.query && d.query.pages)));
     } else {
       if(!pagePool){
-        const t = pageTitle(cfg.page); let all = [], cont = {};
+        const t = cfg.mode === 'member' ? memberPages(cfg.member).join('|') : pageTitle(cfg.page); let all = [], cont = {};
         do {
           const d = await api({action:'query', titles:t, redirects:1, generator:'images', gimlimit:50,
             prop:'imageinfo', iiprop:'url|mime', iiurlwidth:1920, ...cont});
@@ -146,7 +158,7 @@ async function refill(){
           cont = d.continue || null;
         } while(cont);
         pagePool = toItems(Object.fromEntries(all.map((p,i)=>[i,p])));
-        if(!pagePool.length) throw new Error(`No images found on "${t}"`);
+        if(!pagePool.length) throw new Error(`No images found for "${cfg.mode === 'member' ? cfg.member : t}"`);
       }
       queue.push(...shuffle(pagePool.slice()));
     }
@@ -182,7 +194,9 @@ function show(it){
   setTimeout(() => old.forEach(o => o.remove()), 1300);
   $('link').textContent = prettyName(it.title); $('link').title = it.title + ' (open on the wiki)'; $('link').href = it.page;
   $('hint').style.display = 'none';
-  status(cfg.mode === 'wiki' ? 'Random from the whole tripleS wiki' : `From "${pageTitle(cfg.page)}"`);
+  status(cfg.mode === 'wiki' ? 'Random from the whole tripleS wiki'
+    : cfg.mode === 'member' ? `${cfg.member}: ${pagePool ? pagePool.length : '?'} images`
+    : `From "${pageTitle(cfg.page)}"`);
 }
 function status(t){ $('status').textContent = t; }
 
@@ -219,11 +233,13 @@ function togglePause(){
 
 function fillSettings(){
   $('mode').value = cfg.mode; $('page').value = cfg.page; $('secs').value = cfg.secs; $('cards').checked = cfg.cards;
-  $('pageWrap').style.display = cfg.mode === 'page' ? '' : 'none';
+  $('member').value = cfg.member; showWraps(cfg.mode);
 }
-$('mode').onchange = () => { $('pageWrap').style.display = $('mode').value === 'page' ? '' : 'none'; };
+function showWraps(m){ $('pageWrap').style.display = m === 'page' ? '' : 'none'; $('memberWrap').style.display = m === 'member' ? '' : 'none'; }
+MEMBERS.forEach((m,i) => { const o = document.createElement('option'); o.value = m; o.textContent = `${m} (S${i+1})`; $('member').append(o); });
+$('mode').onchange = () => showWraps($('mode').value);
 $('apply').onclick = () => {
-  cfg.mode = $('mode').value; cfg.page = $('page').value || 'Beyond Beauty';
+  cfg.mode = $('mode').value; cfg.page = $('page').value || 'Beyond Beauty'; cfg.member = $('member').value;
   cfg.secs = Math.max(3, +$('secs').value || 15); cfg.cards = $('cards').checked;
   try { localStorage.setItem('triplesShow', JSON.stringify(cfg)); } catch(e){}
   $('settings').classList.remove('open');
