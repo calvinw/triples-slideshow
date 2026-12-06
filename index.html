@@ -79,6 +79,20 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 {
 const API = 'https://triples.fandom.com/api.php';
 const $ = id => document.getElementById(id);
+const MEMBERS = ['SeoYeon','HyeRin','JiWoo','ChaeYeon','YooYeon','SooMin','NaKyoung','YuBin','Kaede','DaHyun','Kotone','YeonJi',
+  'Nien','SoHyun','Xinyu','Mayu','Lynn','JooBin','HaYeon','ShiOn','ChaeWon','Sullin','SeoAh','JiYeon'];   // S1..S24
+const CODES = {YSY:'SeoYeon',JHR:'HyeRin',LJW:'JiWoo',KCY:'ChaeYeon',KYY:'YooYeon',KSM:'SooMin',KNK:'NaKyoung',GYB:'YuBin',
+  YKD:'Kaede',SDH:'DaHyun',KKT:'Kotone',KYJ:'YeonJi',HNT:'Nien',PSH:'SoHyun',ZXY:'Xinyu',KMY:'Mayu',JB:'JooBin',
+  JHY:'HaYeon',PSO:'ShiOn',KCW:'ChaeWon',SA:'SeoAh',JY:'JiYeon',LYNN:'Lynn'};
+const memberOf = tok => { const m = tok.match(/^S(\d{1,2})$/); if(m && +m[1] >= 1 && +m[1] <= 24) return MEMBERS[m[1]-1]; return CODES[tok] || null; };
+function prettyName(title){
+  const toks = title.replace(/\.(jpe?g|png|webp|gif)$/i,'').replace(/_/g,' ').split(/\s+/);
+  const out = []; let run = [];
+  const flush = () => { if(run.length) out.push(run.length === 1 ? run[0] : run.slice(0,-1).join(', ') + ' & ' + run[run.length-1]); run = []; };
+  for(const t of toks){ const n = memberOf(t); if(n) run.push(n); else { flush(); out.push(t); } }
+  flush();
+  return out.join(' ');
+}
 const isCard = t => /^File:[A-Z]{2,4} [A-Za-z]+\d{2} \d{3}[A-Z]\.(png|jpe?g|webp)$/i.test(t);
 
 // Settings come from the URL (?page=Beyond_Beauty&secs=15&cards=1), then localStorage, then defaults
@@ -166,7 +180,7 @@ function show(it){
   requestAnimationFrame(() => requestAnimationFrame(() => s.classList.add('on')));
   const old = [...stage.children].slice(0, -1);
   setTimeout(() => old.forEach(o => o.remove()), 1300);
-  $('link').textContent = it.title.replace(/\.(jpe?g|png|webp|gif)$/i,'').replace(/_/g,' '); $('link').href = it.page;
+  $('link').textContent = prettyName(it.title); $('link').title = it.title + ' (open on the wiki)'; $('link').href = it.page;
   $('hint').style.display = 'none';
   status(cfg.mode === 'wiki' ? 'Random from the whole tripleS wiki' : `From "${pageTitle(cfg.page)}"`);
 }
